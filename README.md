@@ -5,11 +5,14 @@ in one place. Type a name or alias and press enter. The command is `painel`.
 
 - **tools**: nvim, yazi, btop… painel hands them the terminal and comes back
   when they exit.
-- **scripts**: sysup, flakeup… with `pause`, the output stays on screen until
+- **scripts**: sysup, firmware checks… with `pause`, the output stays on screen until
   you press enter.
 - **projects**: every folder in the roots, with its git branch. Enter asks
   how to open it (nvim or Claude Code, say), `y` opens yazi.
 - **links**: open in the browser.
+
+It's also a web page, for the browser's home and new tab page: the same
+panels, prompt and keys, from the same config. See [Start page](#start-page).
 
 ## Keys
 
@@ -28,6 +31,9 @@ painel starts in the prompt.
 | h j k l     | move between and in panels |
 | enter       | run                        |
 | y           | open a project in yazi     |
+| r           | find projects again        |
+| / i :       | back to the prompt         |
+| q / ctrl+c  | quit                       |
 
 Opening a project floats a dialog over the screen, which goes dim behind it:
 
@@ -40,9 +46,6 @@ Opening a project floats a dialog over the screen, which goes dim behind it:
 
 Press a key, or move with ↑↓ (or j/k) and press enter; esc cancels. With one
 entry in `open_with`, it just opens.
-| r           | find projects again        |
-| / i :       | back to the prompt         |
-| q / ctrl+c  | quit                       |
 
 ## Config
 
@@ -53,14 +56,34 @@ out keeps its default; a list in the file replaces the default list. See
 | key        |                                                              |
 | ---------- | ------------------------------------------------------------ |
 | `user`, `host` | shown in the header; default to the current ones          |
-| `theme`    | `#rrggbb` colors: fg, fg_bright, muted, border, selection, accent, red, orange, yellow, green, aqua, blue |
+| `theme`    | `#rrggbb` colors: fg, fg_bright, muted, border, selection, accent, red, orange, yellow, green, aqua, blue; and bg, the start page's background (painel itself keeps the terminal's) |
 | `tools`, `scripts` | `{name, alias?, desc?, cmd: [...], pause?}`          |
 | `projects` | `roots`, `extra` folders; `open_with`: `[{name, key?, cmd}]`, the ways to open a project (key defaults to the name's first letter); `alt`: the command for `y`. All run inside the project |
 | `links`    | groups: `{name, links: [{name, alias?, url}]}`               |
 | `browser`  | command that opens a URL, given as its last argument         |
 | `search`   | URL prefix for text that matches nothing; `""` turns it off  |
+| `terminal` | what the start page runs things in, with the command added after it; default `["xterm", "-e"]` |
+| `font`     | the start page's font; default the browser's monospace       |
 
 Aliases must be unique across everything.
+
+## Start page
+
+`painel page <dir>` writes painel as a web page into `dir`: open
+`dir/index.html` as the browser's home and new tab page. It has the same
+panels, prompt and keys, and reads the same config; the project list is as
+of when it was written, so write it again when projects or branches change.
+
+Links open in the tab. Tools, scripts and projects are `launch:` links
+(`launch:tool/nvim`, `launch:project/nix-config/claude`), which the browser
+hands to `xdg-open`; register `painel launch %u` as the handler for
+`x-scheme-handler/launch`. It runs them in `terminal`, and only what the config
+lists: a tool or script by name, or a project by name among the folders
+painel finds, with one of its openers. A link can't name any other command or
+folder.
+
+Chrome asks before opening a `launch:` link unless the `AutoLaunchProtocolsFromOrigins`
+policy allows `launch` from `file://*`.
 
 ## Nix
 
@@ -72,6 +95,10 @@ imports = [inputs.painel.homeManagerModules.default];
 programs.painel = {
   enable = true;
   settings = { /* same keys as config.json */ };
+  # The start page in ~/.local/share/painel/startpage, written at every
+  # switch, when a project folder appears or goes, and every 10 minutes; and
+  # `painel launch` as the launch: handler (needs xdg.mimeApps.enable).
+  startpage.enable = true;
 };
 ```
 

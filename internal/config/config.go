@@ -26,6 +26,19 @@ type Command struct {
 	Pause bool `json:"pause,omitempty"`
 }
 
+// The shell around a command with Pause: it runs the command, then waits for
+// enter so the output can be read. $0 is the entry's name.
+const pauseScript = `"$@"; s=$?; printf '\n\033[2m%s exited with %d, press enter to go back\033[0m' "$0" "$s"; read -r _`
+
+// Argv is what runs for the command: Cmd, wrapped in the pause shell with
+// Pause.
+func (c Command) Argv() []string {
+	if c.Pause {
+		return append([]string{"sh", "-c", pauseScript, c.Name}, c.Cmd...)
+	}
+	return c.Cmd
+}
+
 // Opener is one way to open a project, such as nvim or Claude Code. Key picks
 // it when painel asks; it defaults to the first letter of the name.
 type Opener struct {
@@ -69,8 +82,10 @@ type LinkGroup struct {
 }
 
 // Theme holds colors as #rrggbb. Painel leaves the background alone, so the
-// terminal's own (and its transparency) shows through.
+// terminal's own (and its transparency) shows through; Bg is only the start
+// page's.
 type Theme struct {
+	Bg        string `json:"bg"`
 	Fg        string `json:"fg"`
 	FgBright  string `json:"fg_bright"`
 	Muted     string `json:"muted"`
@@ -98,6 +113,11 @@ type Config struct {
 	// Search is a URL prefix for prompt text that matches nothing, such as
 	// https://www.google.com/search?q=. Empty turns searching off.
 	Search string `json:"search"`
+	// Terminal runs the start page's tools, scripts and projects: the command
+	// is added after it, as with `kitty -e`.
+	Terminal []string `json:"terminal"`
+	// Font is the start page's font; painel itself uses the terminal's.
+	Font string `json:"font"`
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/painel/config.json.
@@ -111,6 +131,7 @@ func DefaultPath() string {
 
 // Gruvbox dark, the same palette as the rest of the desktop.
 var defaultTheme = Theme{
+	Bg:        "#1d2021",
 	Fg:        "#d5c4a1",
 	FgBright:  "#fbf1c7",
 	Muted:     "#928374",
@@ -139,8 +160,9 @@ func Default() Config {
 			OpenWith: []Opener{{Name: "nvim", Key: "v", Cmd: []string{"nvim", "."}}},
 			Alt:      []string{"yazi"},
 		},
-		Browser: []string{"xdg-open"},
-		Search:  "https://www.google.com/search?q=",
+		Browser:  []string{"xdg-open"},
+		Search:   "https://www.google.com/search?q=",
+		Terminal: []string{"xterm", "-e"},
 	}
 	if u, err := user.Current(); err == nil {
 		cfg.User = u.Username
@@ -164,9 +186,11 @@ type file struct {
 		OpenWith *[]Opener `json:"open_with"`
 		Alt      *[]string `json:"alt"`
 	} `json:"projects"`
-	Links   *[]LinkGroup `json:"links"`
-	Browser *[]string    `json:"browser"`
-	Search  *string      `json:"search"`
+	Links    *[]LinkGroup `json:"links"`
+	Browser  *[]string    `json:"browser"`
+	Search   *string      `json:"search"`
+	Terminal *[]string    `json:"terminal"`
+	Font     *string      `json:"font"`
 }
 
 func set[T any](dst *T, src *T) {
@@ -210,6 +234,8 @@ func Load(path string) (Config, error) {
 	set(&cfg.Links, f.Links)
 	set(&cfg.Browser, f.Browser)
 	set(&cfg.Search, f.Search)
+	set(&cfg.Terminal, f.Terminal)
+	set(&cfg.Font, f.Font)
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
@@ -266,6 +292,9 @@ func (c Config) validate() error {
 	}
 	if len(c.Browser) == 0 {
 		problems = append(problems, "browser is empty")
+	}
+	if len(c.Terminal) == 0 {
+		problems = append(problems, "terminal is empty")
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "; "))
