@@ -1,5 +1,9 @@
 // painel: a terminal home screen for the tools, scripts, projects and links
 // used every day. Type a name or alias and press enter.
+//
+//	painel              the home screen
+//	painel page <dir>   write the start page, painel as a web page, into dir
+//	painel launch <url> run a start page launch: link in the terminal
 package main
 
 import (
@@ -9,6 +13,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/launch"
+	"github.com/thiagokimo/nix-painel/internal/startpage"
 	"github.com/thiagokimo/nix-painel/internal/ui"
 )
 
@@ -17,6 +23,10 @@ var version = "dev"
 func main() {
 	path := flag.String("config", config.DefaultPath(), "config file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: painel [-config file] [page <dir> | launch <url>]\n")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 
 	if *showVersion {
@@ -26,11 +36,39 @@ func main() {
 
 	cfg, err := config.Load(*path)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "painel:", err)
-		os.Exit(1)
+		fail(err)
 	}
-	if _, err := tea.NewProgram(ui.New(cfg), tea.WithAltScreen()).Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "painel:", err)
-		os.Exit(1)
+
+	args := flag.Args()
+	switch {
+	case len(args) == 0:
+		if _, err := tea.NewProgram(ui.New(cfg), tea.WithAltScreen()).Run(); err != nil {
+			fail(err)
+		}
+	case args[0] == "page" && len(args) == 2:
+		if err := startpage.Write(args[1], cfg); err != nil {
+			fail(err)
+		}
+	case args[0] == "launch" && len(args) == 2:
+		self, err := os.Executable()
+		if err != nil {
+			fail(err)
+		}
+		c, err := launch.Command(cfg, self, args[1])
+		if err != nil {
+			fail(err)
+		}
+		if err := c.Start(); err != nil {
+			fail(err)
+		}
+		c.Process.Release() //nolint:errcheck // it runs on in its own session
+	default:
+		flag.Usage()
+		os.Exit(2)
 	}
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "painel:", err)
+	os.Exit(1)
 }

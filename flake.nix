@@ -13,11 +13,11 @@
     packages = forAllSystems (pkgs: {
       default = pkgs.buildGoModule {
         pname = "painel";
-        version = "0.1.0";
+        version = "0.2.0";
         src = self;
         vendorHash = "sha256-xTPH5pwh4Reqnj6u4GuVyHDVQh5uoPeW+hUwY7aVdzA=";
         env.CGO_ENABLED = 0;
-        ldflags = ["-s" "-w" "-X main.version=0.1.0"];
+        ldflags = ["-s" "-w" "-X main.version=0.2.0"];
         meta = {
           description = "A terminal home screen for tools, scripts, projects and links";
           mainProgram = "painel";

@@ -327,10 +327,6 @@ func (m *Model) setStatus(s string, isErr bool) {
 	m.status, m.statusErr = s, isErr
 }
 
-// The shell around a command with Pause: it runs the command, then waits for
-// enter so the output can be read. $0 is the entry's name.
-const pauseScript = `"$@"; s=$?; printf '\n\033[2m%s exited with %d, press enter to go back\033[0m' "$0" "$s"; read -r _`
-
 // run hands the terminal to the item's command until it exits, or opens the
 // item's link. A project runs with, inside its folder.
 func (m Model) run(it Item, with []string) tea.Cmd {
@@ -349,7 +345,7 @@ func (m Model) run(it Item, with []string) tea.Cmd {
 		return nil
 	}
 	if it.Pause {
-		argv = append([]string{"sh", "-c", pauseScript, it.Name}, argv...)
+		argv = config.Command{Name: it.Name, Cmd: argv, Pause: true}.Argv()
 	}
 	c := exec.Command(argv[0], argv[1:]...)
 	c.Dir = dir

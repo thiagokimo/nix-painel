@@ -9,8 +9,7 @@
     { "name": "kew", "alias": "m", "desc": "music", "cmd": ["kew"] }
   ],
   "scripts": [
-    { "name": "sysup", "alias": "su", "desc": "pull, rebuild, firmware", "cmd": ["sysup"], "pause": true },
-    { "name": "flakeup", "alias": "fu", "desc": "update inputs through a PR", "cmd": ["flakeup"], "pause": true }
+    { "name": "sysup", "alias": "su", "desc": "pull, rebuild, firmware", "cmd": ["sysup"], "pause": true }
   ],
   "projects": {
     "roots": ["~/Projects"],
@@ -31,5 +30,7 @@
     }
   ],
   "browser": ["xdg-open"],
-  "search": "https://www.google.com/search?q="
+  "search": "https://www.google.com/search?q=",
+  "terminal": ["kitty", "-e"],
+  "font": "JetBrainsMono Nerd Font"
 }
