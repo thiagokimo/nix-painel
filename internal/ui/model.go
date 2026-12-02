@@ -5,13 +5,16 @@ package ui
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
 type mode int
@@ -58,6 +61,8 @@ type (
 	execDoneMsg struct {
 		name string
 		err  error
+		// viewed is set when what ran was a kept output being shown.
+		viewed bool
 	}
 	openedMsg struct {
 		name string
@@ -139,6 +144,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case execDoneMsg:
 		m.load()
+		if msg.viewed {
+			if msg.err != nil {
+				m.setStatus(fmt.Sprintf("couldn't show %s: %v", msg.name, msg.err), true)
+			}
+			return m, nil
+		}
 		if msg.err != nil {
 			m.setStatus(fmt.Sprintf("%s: %v", msg.name, msg.err), true)
 		} else {
@@ -161,6 +172,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.choosing != nil {
 			return m.chooseKey(msg)
+		}
+		if msg.String() == "ctrl+o" {
+			run, ok := output.Latest()
+			if !ok {
+				m.setStatus("no output kept yet: scripts with pause keep theirs", true)
+				return m, nil
+			}
+			return m.showOutput(run)
 		}
 		if m.mode == modePrompt {
 			return m.promptKey(msg)
@@ -272,8 +291,51 @@ func (m Model) normalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.load()
 		m.setStatus("projects reloaded", false)
+	case "o":
+		it := m.items[p.items[p.cursor]]
+		if !it.Pause {
+			m.setStatus(it.Name+" doesn't keep its output: only entries with pause do", true)
+			return m, nil
+		}
+		path := output.Path(it.Name)
+		info, err := os.Stat(path)
+		if err != nil {
+			m.setStatus("no output kept for "+it.Name+" yet", true)
+			return m, nil
+		}
+		return m.showOutput(output.Run{Name: it.Name, Path: path, Time: info.ModTime()})
 	}
 	return m, nil
+}
+
+// The shell that shows a kept output on the terminal itself, so it scrolls
+// and selects like any other: the screen and scrollback are cleared first,
+// so only this output is there. $0 is the title, $1 the text file.
+const showScript = `printf '\033[H\033[2J\033[3J\033[1m%s\033[0m\n\n' "$0"; cat "$1"
+printf '\n\033[2mscroll up to read it all; press enter to go back\033[0m'; read -r _`
+
+// showOutput hands the terminal to a kept output, as plain text: the
+// configured pager, or the terminal itself. The text sits next to the
+// recording, just as private.
+func (m Model) showOutput(run output.Run) (tea.Model, tea.Cmd) {
+	raw, err := os.ReadFile(run.Path)
+	if err != nil {
+		m.setStatus(fmt.Sprintf("couldn't read %s's output: %v", run.Name, err), true)
+		return m, nil
+	}
+	title, text := output.Text(run.Name, raw)
+	txt := strings.TrimSuffix(run.Path, ".log") + ".txt"
+	if err := os.WriteFile(txt, []byte(text), 0o600); err != nil {
+		m.setStatus(fmt.Sprintf("couldn't write %s: %v", txt, err), true)
+		return m, nil
+	}
+	argv := []string{"sh", "-c", showScript, title, txt}
+	if len(m.cfg.Pager) > 0 {
+		argv = append(append([]string{}, m.cfg.Pager...), txt)
+	}
+	c := exec.Command(argv[0], argv[1:]...)
+	name := run.Name + "'s output"
+	return m, tea.ExecProcess(c, func(err error) tea.Msg { return execDoneMsg{name: name, err: err, viewed: true} })
 }
 
 // activate runs an item. A project with more than one way to open it asks

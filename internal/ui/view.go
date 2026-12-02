@@ -82,9 +82,9 @@ func (m Model) footer() string {
 	case m.status != "":
 		hint = s.accent.Render(m.status)
 	case m.mode == modePrompt:
-		hint = s.muted.Render("enter run · ↑↓ pick · tab complete · esc navigate · ctrl+c quit")
+		hint = s.muted.Render("enter run · ↑↓ pick · tab complete · ctrl+o last output · esc navigate · ctrl+c quit")
 	default:
-		hint = s.muted.Render("hjkl move · enter run · y yazi here · / search · r reload · q quit")
+		hint = s.muted.Render("hjkl move · enter run · o its output · y yazi here · / search · r reload · q quit")
 	}
 	return prompt + "\n" + ansi.Truncate(hint, m.width, "…")
 }

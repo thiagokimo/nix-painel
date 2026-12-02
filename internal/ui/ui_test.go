@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
 func testConfig(t *testing.T) config.Config {
@@ -276,5 +277,44 @@ func TestDialogFloatsInTheMiddle(t *testing.T) {
 	// The screen behind is still there, around the dialog.
 	if !strings.Contains(lines[0], "painel") {
 		t.Errorf("header gone: %q", lines[0])
+	}
+}
+
+func TestOutputKeysWithNothingKept(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	m := New(testConfig(t))
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	m = next.(Model)
+	if cmd != nil || !m.statusErr || !strings.Contains(m.status, "no output kept") {
+		t.Errorf("ctrl+o with nothing kept: status %q, cmd %v", m.status, cmd != nil)
+	}
+	// o on a tool, which doesn't pause, then on sysup, which has run never.
+	m = press(m, "esc")
+	m = press(m, "o")
+	if !strings.Contains(m.status, "doesn't keep its output") {
+		t.Errorf("o on nvim: %q", m.status)
+	}
+	m = press(m, "l", "o")
+	if !strings.Contains(m.status, "no output kept for sysup") {
+		t.Errorf("o on sysup: %q", m.status)
+	}
+}
+
+func TestOutputKeysShowTheKeptOutput(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	if err := os.MkdirAll(output.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(output.Path("sysup"), []byte("done\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := New(testConfig(t))
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyCtrlO})
+	if cmd == nil {
+		t.Fatal("ctrl+o should show sysup's output")
+	}
+	text, err := os.ReadFile(strings.TrimSuffix(output.Path("sysup"), ".log") + ".txt")
+	if err != nil || string(text) != "done\n" {
+		t.Errorf("text copy: %q, %v", text, err)
 	}
 }

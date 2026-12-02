@@ -6,7 +6,8 @@ in one place. Type a name or alias and press enter. The command is `painel`.
 - **tools**: nvim, yazi, btop… painel hands them the terminal and comes back
   when they exit.
 - **scripts**: sysup, firmware checks… with `pause`, the output stays on screen until
-  you press enter.
+  you press enter, and painel keeps it: `ctrl+o` shows the last one again. See
+  [Outputs](#outputs).
 - **projects**: every folder in the roots, with its git branch. Enter asks
   how to open it (nvim or Claude Code, say), `y` opens yazi.
 - **links**: open in the browser.
@@ -24,6 +25,7 @@ painel starts in the prompt.
 | enter               | run the picked match; a URL opens; anything else is a web search |
 | ↑ ↓ / ctrl+p ctrl+n | pick another match                  |
 | tab                 | complete the name                   |
+| ctrl+o              | show the last kept output           |
 | esc                 | clear, then switch to navigation    |
 
 | navigation  |                            |
@@ -31,6 +33,8 @@ painel starts in the prompt.
 | h j k l     | move between and in panels |
 | enter       | run                        |
 | y           | open a project in yazi     |
+| o           | show a script's kept output |
+| ctrl+o      | show the last kept output  |
 | r           | find projects again        |
 | / i :       | back to the prompt         |
 | q / ctrl+c  | quit                       |
@@ -64,8 +68,27 @@ out keeps its default; a list in the file replaces the default list. See
 | `search`   | URL prefix for text that matches nothing; `""` turns it off  |
 | `terminal` | what the start page runs things in, with the command added after it; default `["xterm", "-e"]` |
 | `font`     | the start page's font; default the browser's monospace       |
+| `pager`    | shows a kept output, with the file as its last argument, such as `["less"]` or `["nvim", "-R"]`; default none: painel prints it to the terminal |
 
 Aliases must be unique across everything.
+
+## Outputs
+
+Every tool or script with `pause` runs under `script` from util-linux, which
+records what the terminal shows, prompts and answers included. painel keeps
+the last run of each in `$XDG_RUNTIME_DIR/painel/output/<name>.log`: in
+memory, readable only by you (the folder is 0700, the files 0600), and gone
+at logout or reboot. Output can hold things such as an email address or a
+code you typed, so it never goes to disk. Runs started from the start page
+are kept too. Without `script` on `PATH`, commands run as before, unkept.
+
+`ctrl+o` shows the most recent output, `o` in navigation the highlighted
+script's. It's shown as plain text: no colors, and a progress bar shows only
+its last state. The title says when it ran and how it exited. By default
+painel clears the terminal and its scrollback, prints the output and waits
+for enter, so you scroll and select it with the terminal's own scrollback and
+mouse, as with any other output. Set `pager` to read it in `less` or `nvim`
+instead.
 
 ## Start page
 

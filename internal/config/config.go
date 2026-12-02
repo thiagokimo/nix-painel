@@ -12,6 +12,8 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+
+	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
 // Command is something painel runs in the terminal: a tool such as nvim, or a
@@ -22,19 +24,16 @@ type Command struct {
 	Desc  string   `json:"desc,omitempty"`
 	Cmd   []string `json:"cmd"`
 	// Pause waits for enter after the command exits, so its output stays on
-	// screen instead of vanishing when painel comes back.
+	// screen instead of vanishing when painel comes back. Its output is also
+	// kept, to read again with ctrl+o (see package output).
 	Pause bool `json:"pause,omitempty"`
 }
-
-// The shell around a command with Pause: it runs the command, then waits for
-// enter so the output can be read. $0 is the entry's name.
-const pauseScript = `"$@"; s=$?; printf '\n\033[2m%s exited with %d, press enter to go back\033[0m' "$0" "$s"; read -r _`
 
 // Argv is what runs for the command: Cmd, wrapped in the pause shell with
 // Pause.
 func (c Command) Argv() []string {
 	if c.Pause {
-		return append([]string{"sh", "-c", pauseScript, c.Name}, c.Cmd...)
+		return output.Wrap(c.Name, c.Cmd)
 	}
 	return c.Cmd
 }
@@ -118,6 +117,10 @@ type Config struct {
 	Terminal []string `json:"terminal"`
 	// Font is the start page's font; painel itself uses the terminal's.
 	Font string `json:"font"`
+	// Pager shows a kept output, given the file as its last argument, such as
+	// ["less"] or ["nvim", "-R"]. Empty prints it to the terminal, to scroll
+	// and select there.
+	Pager []string `json:"pager"`
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/painel/config.json.
@@ -191,6 +194,7 @@ type file struct {
 	Search   *string      `json:"search"`
 	Terminal *[]string    `json:"terminal"`
 	Font     *string      `json:"font"`
+	Pager    *[]string    `json:"pager"`
 }
 
 func set[T any](dst *T, src *T) {
@@ -236,6 +240,7 @@ func Load(path string) (Config, error) {
 	set(&cfg.Search, f.Search)
 	set(&cfg.Terminal, f.Terminal)
 	set(&cfg.Font, f.Font)
+	set(&cfg.Pager, f.Pager)
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
