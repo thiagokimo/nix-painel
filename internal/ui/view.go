@@ -12,7 +12,7 @@ import (
 type styles struct {
 	fg, bright, muted, accent, border, sel lipgloss.Style
 	kind                                   [4]lipgloss.Style
-	group, errText, promptSign             lipgloss.Style
+	group, errText, promptSign, toneOK     lipgloss.Style
 	selBg                                  lipgloss.Color
 }
 
@@ -29,6 +29,7 @@ func newStyles(t config.Theme) styles {
 		group:      c(t.Yellow),
 		errText:    c(t.Red),
 		promptSign: c(t.Blue),
+		toneOK:     c(t.Green),
 		selBg:      lipgloss.Color(t.Selection),
 	}
 }
@@ -45,8 +46,11 @@ func (m Model) View() string {
 	if m.width == 0 || m.height == 0 {
 		return ""
 	}
-	header := m.header()
 	footer := m.footer()
+	header := m.header()
+	if hud := m.hudBox(lipgloss.Height(footer)); hud != "" {
+		header = hud
+	}
 	bodyH := m.height - lipgloss.Height(header) - lipgloss.Height(footer)
 	body := m.body(bodyH)
 	screen := lipgloss.JoinVertical(lipgloss.Left, header, body, footer)

@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/hud"
 	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
@@ -50,6 +51,11 @@ type Model struct {
 	choosing *Item
 	choice   int
 
+	// hud takes the readings for the gauge panel at the top; snap is the
+	// last one, zero until the first comes in.
+	hud  *hud.Collector
+	snap hud.Snapshot
+
 	width, height int
 	now           time.Time
 	status        string
@@ -58,6 +64,7 @@ type Model struct {
 
 type (
 	tickMsg     time.Time
+	hudMsg      hud.Snapshot
 	execDoneMsg struct {
 		name string
 		err  error
@@ -74,7 +81,7 @@ func New(cfg config.Config) Model {
 	in := textinput.New()
 	in.Prompt = ""
 	in.Placeholder = "type a name or alias"
-	m := Model{cfg: cfg, styles: newStyles(cfg.Theme), input: in, now: time.Now()}
+	m := Model{cfg: cfg, styles: newStyles(cfg.Theme), input: in, now: time.Now(), hud: hud.NewCollector(cfg.HUD)}
 	m.input.PlaceholderStyle = m.styles.muted
 	m.input.TextStyle = m.styles.bright
 	m.input.Cursor.Style = m.styles.accent
@@ -125,7 +132,20 @@ func (m *Model) refilter() {
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(textinput.Blink, tick())
+	return tea.Batch(textinput.Blink, tick(), m.readHUD(0))
+}
+
+// hudEvery is how often the HUD is read again.
+const hudEvery = 2 * time.Second
+
+// readHUD takes the next reading after a while. Only one is ever pending, as
+// the next is asked for when this one arrives.
+func (m Model) readHUD(after time.Duration) tea.Cmd {
+	c := m.hud
+	return func() tea.Msg {
+		time.Sleep(after)
+		return hudMsg(c.Collect(time.Now()))
+	}
 }
 
 func tick() tea.Cmd {
@@ -142,8 +162,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.now = time.Time(msg)
 		return m, tick()
 
+	case hudMsg:
+		m.snap = hud.Snapshot(msg)
+		m.now = m.snap.Time
+		return m, m.readHUD(hudEvery)
+
 	case execDoneMsg:
 		m.load()
+		m.hud.Refresh()
 		if msg.viewed {
 			if msg.err != nil {
 				m.setStatus(fmt.Sprintf("couldn't show %s: %v", msg.name, msg.err), true)

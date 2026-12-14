@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/hud"
 	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
@@ -171,11 +172,52 @@ func TestShare(t *testing.T) {
 	}
 }
 
+// testSnap is a reading with every row of the HUD in it.
+func testSnap() hud.Snapshot {
+	now := time.Date(2026, 11, 26, 14, 32, 0, 0, time.UTC)
+	return hud.Snapshot{
+		Time: now, Battery: &hud.Battery{Percent: 78, Charging: true, Plugged: true},
+		CPU: 0.21, MemUsed: 9 << 30, MemTotal: 31 << 30, DiskUsed: 200 << 30, DiskTotal: 470 << 30, TempC: 55,
+		Uptime: 3 * time.Hour, Profile: "power-saver", Net: "a very long wifi network name indeed",
+		Tailscale: "Running", Hosts: []hud.Host{{Name: "t14s", Known: true, Online: true}, {Name: "pi", Known: true}},
+		NixOS: "26.11", Nixpkgs: now.AddDate(0, 0, -9), Generation: 38, GenTime: now.AddDate(0, 0, -2), RebootPending: true,
+		Repo: &hud.Repo{Name: "nix-config", Branch: "main", Dirty: true},
+		Runs: []hud.Run{{Name: "sysup", Time: now.Add(-time.Hour), Exit: 0}, {Name: "vwbackup", Time: now.Add(-5 * time.Hour), Exit: 1}},
+	}
+}
+
+func TestHUDTakesTheHeadersPlace(t *testing.T) {
+	m := New(testConfig(t))
+	next, _ := m.Update(hudMsg(testSnap()))
+	next, _ = next.(Model).Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = next.(Model)
+	lines := strings.Split(m.View(), "\n")
+	if !strings.HasPrefix(lines[0], "╭─") || !strings.Contains(lines[0], "painel") || !strings.Contains(lines[0], "Thu 26 Nov · 14:32") {
+		t.Errorf("HUD top border: %q", lines[0])
+	}
+	all := strings.Join(lines[:8], "\n")
+	for _, want := range []string{"bat ▰▰▰▰▰▰▱▱ 78% ⚡", "● power-saver", "gen 38 · 2d", "⟳ reboot pending", "nix-config main ✱", "ran sysup ✓ 1h", "vwbackup ✗ 1 5h"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("HUD lacks %q:\n%s", want, all)
+		}
+	}
+
+	// Too short for it, or so narrow its rows wrap too far: the one-line
+	// header comes back.
+	for _, size := range [][2]int{{140, 12}, {40, 20}} {
+		next, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		if first := strings.Split(next.(Model).View(), "\n")[0]; strings.HasPrefix(first, "╭─") {
+			t.Errorf("%v: HUD crowds the panels out: %q", size, first)
+		}
+	}
+}
+
 func TestViewFitsTheTerminal(t *testing.T) {
-	for _, size := range [][2]int{{40, 20}, {80, 24}, {140, 40}, {200, 12}} {
+	for _, size := range [][2]int{{40, 20}, {80, 24}, {140, 40}, {200, 12}, {30, 30}, {100, 20}} {
 		m := New(testConfig(t))
-		m.now = time.Date(2026, 11, 26, 14, 32, 0, 0, time.UTC)
-		next, _ := m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		next, _ := m.Update(hudMsg(testSnap()))
+		m = next.(Model)
+		next, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 		m = next.(Model)
 		for _, keys := range [][]string{nil, {"g"}, {"esc", "esc", "j"}} {
 			v := press(m, keys...).View()

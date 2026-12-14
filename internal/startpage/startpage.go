@@ -4,7 +4,9 @@
 // index.html, style.css and startpage.js are fixed. config.js (the entries),
 // theme.css (the colors and font) and projects.js (the project folders and
 // their branches) come from the config, so the page is written again when the
-// config changes and whenever the project list should be fresh.
+// config changes and whenever the project list should be fresh. The HUD's
+// readings come from hud.js, which `painel hud` keeps fresh in the runtime
+// folder; the page loads it again every few seconds.
 //
 // Links open in the browser's tab. Tools, scripts and projects are launch:
 // links, which `painel launch` runs in the terminal.
@@ -15,12 +17,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/hud"
 	"github.com/thiagokimo/nix-painel/internal/projects"
 )
 
@@ -67,6 +71,8 @@ type pageConfig struct {
 	OpenWith []opener `json:"openWith"`
 	HasAlt   bool     `json:"hasAlt"`
 	AltName  string   `json:"altName"`
+	// Hud is the file:// URL of hud.js, which `painel hud` keeps fresh.
+	Hud string `json:"hud"`
 }
 
 func entries(cmds []config.Command) []entry {
@@ -88,6 +94,7 @@ func newPageConfig(cfg config.Config) pageConfig {
 		OpenWith: []opener{},
 		HasAlt:   len(cfg.Projects.Alt) > 0,
 		AltName:  "alt",
+		Hud:      (&url.URL{Scheme: "file", Path: hud.File()}).String(),
 	}
 	if pc.HasAlt {
 		pc.AltName = cfg.Projects.Alt[0]

@@ -9,11 +9,16 @@
   </head>
   <body>
     <div class="screen">
-      <header class="top">
-        <a class="who" href="launch:painel" title="open painel in the terminal">
-          <span class="user" id="user"></span><span class="sep"> ~ ❯ </span><span class="app">painel</span>
-        </a>
+      <!-- The HUD, as at the top of painel: who and when in the border, then
+           the readings `painel hud` keeps in hud.js. -->
+      <header class="box hud" id="hud">
+        <h2>
+          <a class="who" href="launch:painel" title="open painel in the terminal">
+            <span class="user" id="user"></span><span class="sep"> ~ ❯ </span><span class="app">painel</span>
+          </a>
+        </h2>
         <span class="clock" id="clock"></span>
+        <div class="hud-rows" id="hud-rows"></div>
       </header>
 
       <!-- Same columns as painel: tools and scripts, projects, links. -->

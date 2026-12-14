@@ -357,6 +357,69 @@
     draw();
   });
 
+  // ---- HUD ---------------------------------------------------------------
+
+  // hud.js is rewritten every few seconds by `painel hud`; it's loaded again
+  // as a fresh script each time, since a file:// page can't fetch it. Readings
+  // older than STALE mean that stopped, so they dim.
+  const HUD_EVERY = 5_000;
+  const STALE = 20_000;
+  const GAUGE = 8;
+
+  const span = (cls, text) => {
+    const el = document.createElement("span");
+    if (cls) el.className = cls;
+    el.textContent = text;
+    return el;
+  };
+
+  // The same chip painel draws: dot, label, bar, value.
+  const chip = (c) => {
+    const el = span("chip", "");
+    const tone = c.tone ? `t-${c.tone}` : "";
+    const parts = [];
+    if (c.dot) parts.push(span(tone, c.tone === "dim" ? "○" : "●"));
+    if (c.label) parts.push(span("label", c.label));
+    if (c.gauge >= 0) {
+      const n = Math.min(Math.max(Math.round(c.gauge * GAUGE), 0), GAUGE);
+      parts.push(span(tone, "▰".repeat(n) + "▱".repeat(GAUGE - n)));
+    }
+    parts.push(span(c.gauge < 0 && c.tone ? tone : "value", c.value));
+    parts.forEach((p, i) => el.append(...(i ? [" ", p] : [p])));
+    return el;
+  };
+
+  const drawHud = () => {
+    const data = window.PAINEL_HUD;
+    const rows = $("hud-rows");
+    if (!data) {
+      rows.replaceChildren(span("hud-note", "no readings yet: `painel hud` writes them"));
+      return;
+    }
+    rows.replaceChildren(
+      ...data.rows.map((r) => {
+        const row = document.createElement("div");
+        row.className = "hud-row";
+        row.append(...r.map(chip));
+        return row;
+      }),
+    );
+    $("hud").classList.toggle("stale", Date.now() - data.time > STALE);
+  };
+
+  const loadHud = () => {
+    if (!cfg.hud) return;
+    const s = document.createElement("script");
+    s.src = `${cfg.hud}?${Date.now()}`;
+    s.onload = s.onerror = () => {
+      s.remove();
+      drawHud();
+    };
+    document.head.append(s);
+  };
+  loadHud();
+  setInterval(loadHud, HUD_EVERY);
+
   // ---- header ------------------------------------------------------------
 
   $("user").textContent = `${cfg.user}@${cfg.host}`;
