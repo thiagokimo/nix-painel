@@ -29,12 +29,67 @@ a {
   text-decoration: none;
 }
 
-/* Header: thiago@t14 ~ ❯ painel ................ Thu 26 Nov · 14:32 */
-.top {
-  display: flex;
-  justify-content: space-between;
-  gap: 2ch;
+/* The HUD: ╭─ thiago@t14 ~ ❯ painel ───── Thu 26 Nov · 14:32 ─╮ and the
+   readings under it, the same chips as painel draws. */
+.hud {
+  flex: none;
+}
+
+.hud > h2 {
   white-space: nowrap;
+  font-weight: normal;
+}
+
+.hud > .clock {
+  position: absolute;
+  top: -0.8em;
+  right: 1ch;
+  padding: 0 1ch;
+  background: var(--bg);
+  white-space: nowrap;
+}
+
+.hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 3ch;
+}
+
+.hud.stale .hud-rows {
+  opacity: 0.45;
+}
+
+.chip {
+  white-space: pre;
+}
+
+.chip .label,
+.hud-note {
+  color: var(--muted);
+}
+
+.chip .value {
+  color: var(--fg-bright);
+}
+
+.t-ok {
+  color: var(--green);
+}
+
+.t-warn {
+  color: var(--orange);
+}
+
+.t-bad {
+  color: var(--red);
+}
+
+.t-info {
+  color: var(--aqua);
+}
+
+.t-dim {
+  color: var(--muted);
 }
 
 .user {

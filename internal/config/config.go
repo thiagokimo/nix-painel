@@ -99,6 +99,15 @@ type Theme struct {
 	Blue      string `json:"blue"`
 }
 
+// HUD is what the gauge panel at the top watches beyond the machine itself.
+type HUD struct {
+	// Hosts are tailnet machines shown as online or offline, by name.
+	Hosts []string `json:"hosts"`
+	// Repo is a git folder whose branch and state are shown, such as the
+	// flake the system is built from.
+	Repo string `json:"repo"`
+}
+
 type Config struct {
 	User     string      `json:"user"`
 	Host     string      `json:"host"`
@@ -121,6 +130,7 @@ type Config struct {
 	// ["less"] or ["nvim", "-R"]. Empty prints it to the terminal, to scroll
 	// and select there.
 	Pager []string `json:"pager"`
+	HUD   HUD      `json:"hud"`
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/painel/config.json.
@@ -195,6 +205,7 @@ type file struct {
 	Terminal *[]string    `json:"terminal"`
 	Font     *string      `json:"font"`
 	Pager    *[]string    `json:"pager"`
+	HUD      *HUD         `json:"hud"`
 }
 
 func set[T any](dst *T, src *T) {
@@ -241,6 +252,7 @@ func Load(path string) (Config, error) {
 	set(&cfg.Terminal, f.Terminal)
 	set(&cfg.Font, f.Font)
 	set(&cfg.Pager, f.Pager)
+	set(&cfg.HUD, f.HUD)
 
 	if err := cfg.validate(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)

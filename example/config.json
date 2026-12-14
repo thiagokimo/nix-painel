@@ -32,5 +32,6 @@
   "browser": ["xdg-open"],
   "search": "https://www.google.com/search?q=",
   "terminal": ["kitty", "-e"],
-  "font": "JetBrainsMono Nerd Font"
+  "font": "JetBrainsMono Nerd Font",
+  "hud": { "hosts": ["t14s", "pi"], "repo": "~/.config/nix-config" }
 }

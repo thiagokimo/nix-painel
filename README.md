@@ -12,8 +12,12 @@ in one place. Type a name or alias and press enter. The command is `painel`.
   how to open it (nvim or Claude Code, say), `y` opens yazi.
 - **links**: open in the browser.
 
+At the top, a HUD keeps an eye on the machine: battery, CPU, memory, disk,
+the power profile, the network and tailnet, the NixOS generation and how old
+its nixpkgs is, and how the last scripts went. See [HUD](#hud).
+
 It's also a web page, for the browser's home and new tab page: the same
-panels, prompt and keys, from the same config. See [Start page](#start-page).
+HUD, panels, prompt and keys, from the same config. See [Start page](#start-page).
 
 ## Keys
 
@@ -69,6 +73,7 @@ out keeps its default; a list in the file replaces the default list. See
 | `terminal` | what the start page runs things in, with the command added after it; default `["xterm", "-e"]` |
 | `font`     | the start page's font; default the browser's monospace       |
 | `pager`    | shows a kept output, with the file as its last argument, such as `["less"]` or `["nvim", "-R"]`; default none: painel prints it to the terminal |
+| `hud`      | `hosts`: tailnet machines to show online or offline; `repo`: a git folder whose branch and state to show, such as the flake the system is built from. See [HUD](#hud) |
 
 Aliases must be unique across everything.
 
@@ -90,6 +95,32 @@ for enter, so you scroll and select it with the terminal's own scrollback and
 mouse, as with any other output. Set `pager` to read it in `less` or `nvim`
 instead.
 
+## HUD
+
+```
+╭─ thiago@t14 ~ ❯ painel ───────────────────────────────── Mon 14 Dec · 13:57 ─╮
+│ bat ▰▰▰▰▰▰▰▱ 85%   cpu ▱▱▱▱▱▱▱▱ 3%   mem ▰▱▱▱▱▱▱▱ 5.0G/31G                   │
+│ disk ▰▰▰▰▱▱▱▱ 46%   temp 57°C                                                │
+│ ● performance   ● wifi home   ● tailscale   ● t14s   ● pi   up 20m           │
+│ nixos 26.11   gen 38 · 8d   nixpkgs 23d   nix-config main ✱                  │
+│ ran vwbackup ✗ 23 4h   sysup ✓ 2d                                            │
+╰──────────────────────────────────────────────────────────────────────────────╯
+```
+
+Green is fine, orange worth a look, red needs doing: a battery under 15%, a
+host that's offline, a script that failed. The power profile turns orange on
+power-saver, nixpkgs after two weeks (red after a month), the repo when it
+has changes or is behind. `⟳ reboot pending` shows when a switch changed the
+kernel or initrd since boot.
+
+It's read every 2 seconds, the slower things (commands, the disk, the
+system) every 30 and after anything painel runs. Everything comes from
+`/sys`, `/proc` and `/run`, or from `powerprofilesctl`, `nmcli`,
+`tailscale` and `git` when they're installed; whatever a machine doesn't have
+is left out. "ran" lists the kept outputs (see [Outputs](#outputs)), so it
+covers runs since login. On a screen too small to keep the panels usable,
+the one-line header shows instead.
+
 ## Start page
 
 `painel page <dir>` writes painel as a web page into `dir`: open
@@ -108,6 +139,11 @@ folder.
 Chrome asks before opening a `launch:` link unless the `AutoLaunchProtocolsFromOrigins`
 policy allows `launch` from `file://*`.
 
+The page's HUD shows the same chips as painel's. A page can't read the
+machine, so `painel hud` does: it runs until stopped and rewrites
+`$XDG_RUNTIME_DIR/painel/hud.js` every 5 seconds, which the page loads again
+just as often. When the readings are more than 20 seconds old, the HUD dims.
+
 ## Nix
 
 ```nix
@@ -120,7 +156,8 @@ programs.painel = {
   settings = { /* same keys as config.json */ };
   # The start page in ~/.local/share/painel/startpage, written at every
   # switch, when a project folder appears or goes, and every 10 minutes; and
-  # `painel launch` as the launch: handler (needs xdg.mimeApps.enable).
+  # `painel launch` as the launch: handler (needs xdg.mimeApps.enable); and
+  # the painel-hud user service for its HUD.
   startpage.enable = true;
 };
 ```

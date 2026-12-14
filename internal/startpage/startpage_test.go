@@ -10,6 +10,7 @@ import (
 )
 
 func TestWrite(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", "/run/user/1000")
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "app"), 0o755); err != nil {
 		t.Fatal(err)
@@ -38,6 +39,9 @@ func TestWrite(t *testing.T) {
 	}
 	if c := read("config.js"); !strings.HasPrefix(c, "window.PAINEL = {") || strings.Contains(c, "</script>") {
 		t.Errorf("config.js: %s", c)
+	}
+	if c := read("config.js"); !strings.Contains(c, `"hud":"file:///run/user/1000/painel/hud.js"`) {
+		t.Errorf("config.js doesn't point at hud.js in the runtime folder: %s", c)
 	}
 	if p := read("projects.js"); !strings.Contains(p, `"name":"app"`) {
 		t.Errorf("projects.js doesn't list app: %s", p)

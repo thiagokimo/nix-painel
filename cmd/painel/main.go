@@ -4,15 +4,21 @@
 //	painel              the home screen
 //	painel page <dir>   write the start page, painel as a web page, into dir
 //	painel launch <url> run a start page launch: link in the terminal
+//	painel hud          keep the start page's HUD fresh, until stopped
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/hud"
 	"github.com/thiagokimo/nix-painel/internal/launch"
 	"github.com/thiagokimo/nix-painel/internal/startpage"
 	"github.com/thiagokimo/nix-painel/internal/ui"
@@ -24,7 +30,7 @@ func main() {
 	path := flag.String("config", config.DefaultPath(), "config file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: painel [-config file] [page <dir> | launch <url>]\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: painel [-config file] [page <dir> | launch <url> | hud]\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -62,6 +68,12 @@ func main() {
 			fail(err)
 		}
 		c.Process.Release() //nolint:errcheck // it runs on in its own session
+	case args[0] == "hud" && len(args) == 1:
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := hud.Serve(ctx, hud.NewCollector(cfg.HUD), hud.File(), 5*time.Second); err != nil {
+			fail(err)
+		}
 	default:
 		flag.Usage()
 		os.Exit(2)

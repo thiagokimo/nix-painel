@@ -44,7 +44,8 @@ in {
       enable = lib.mkEnableOption ''
         the start page: painel as a web page, for a browser's home and new tab
         page. It's written to `dir` at every switch, when a project folder
-        appears or goes, and every 10 minutes for the branches. Its tools,
+        appears or goes, and every 10 minutes for the branches; a user
+        service, painel-hud, keeps its HUD fresh. Its tools,
         scripts and projects are launch: links, which `painel launch` runs; that
         handler is registered in xdg.mimeApps, so it needs xdg.mimeApps.enable'';
 
@@ -85,6 +86,17 @@ in {
         paths.painel-startpage = {
           Unit.Description = "Watch the project folders for painel's start page";
           Path.PathChanged = map home roots;
+          Install.WantedBy = ["default.target"];
+        };
+        # The HUD's readings, written every few seconds to hud.js in the
+        # runtime folder (memory only), where the page loads them from.
+        services.painel-hud = {
+          Unit.Description = "Keep the HUD on painel's start page fresh";
+          Service = {
+            ExecStart = "${painel} hud";
+            Restart = "on-failure";
+            RestartSec = 5;
+          };
           Install.WantedBy = ["default.target"];
         };
         # Branches change without the folders changing.
