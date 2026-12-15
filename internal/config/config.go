@@ -106,6 +106,9 @@ type HUD struct {
 	// Repo is a git folder whose branch and state are shown, such as the
 	// flake the system is built from.
 	Repo string `json:"repo"`
+	// Runners are GitHub repositories, as owner/name, whose self-hosted
+	// runners and running workflows are shown, read through gh.
+	Runners []string `json:"runners"`
 }
 
 type Config struct {
@@ -306,6 +309,11 @@ func (c Config) validate() error {
 			problems = append(problems, fmt.Sprintf("projects.open_with key %q is used by both %s and %s", k, prev, o.Name))
 		}
 		keys[k] = o.Name
+	}
+	for _, r := range c.HUD.Runners {
+		if owner, name, ok := strings.Cut(r, "/"); !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+			problems = append(problems, fmt.Sprintf("hud.runners: %q isn't owner/name", r))
+		}
 	}
 	if len(c.Browser) == 0 {
 		problems = append(problems, "browser is empty")

@@ -1,10 +1,10 @@
 // Package hud gathers what the gauge panel at the top of painel shows: the
-// machine's vitals, its network and tailnet, the NixOS system it runs, and the
-// last scripts painel ran. Rows turns that into chips, which the terminal and
+// machine's vitals, its network and tailnet, the NixOS system it runs, the
+// GitHub runners it watches, and the last scripts painel ran. Rows turns that into chips, which the terminal and
 // the start page draw the same way.
 //
 // Everything is read from /sys, /proc and /run, or from a quick command
-// (powerprofilesctl, nmcli, tailscale, git) with a short timeout. Anything
+// (powerprofilesctl, nmcli, tailscale, git, gh) with a short timeout. Anything
 // missing is left out: a desktop has no battery, a machine without Tailscale
 // no tailnet.
 package hud
@@ -91,6 +91,8 @@ type Snapshot struct {
 	Repo          *Repo     `json:"repo,omitempty"`
 
 	Runs []Run `json:"runs"`
+
+	CI []CI `json:"ci"`
 }
 
 // Collector takes readings. Fast things (CPU, memory, battery) are read every
@@ -105,10 +107,15 @@ type Collector struct {
 	// Command runs a program and returns its output.
 	Command   func(ctx context.Context, name string, args ...string) ([]byte, error)
 	SlowEvery time.Duration
+	// CIEvery is how often GitHub is asked about the runners: each reading
+	// is three API calls per repository.
+	CIEvery time.Duration
 
 	prevIdle, prevTotal uint64
 	slow                Snapshot
 	slowAt              time.Time
+	ci                  []CI
+	ciAt                time.Time
 	stale               atomic.Bool
 }
 
@@ -122,6 +129,7 @@ func NewCollector(cfg config.HUD) *Collector {
 		RunsDir:   output.Dir(),
 		Command:   runCommand,
 		SlowEvery: 30 * time.Second,
+		CIEvery:   time.Minute,
 	}
 }
 
@@ -144,6 +152,10 @@ func (c *Collector) Collect(now time.Time) Snapshot {
 		c.slow = c.collectSlow()
 		c.slowAt = now
 	}
+	if len(c.cfg.Runners) > 0 && (c.ciAt.IsZero() || now.Sub(c.ciAt) >= c.CIEvery) {
+		c.ci = c.ciAll()
+		c.ciAt = now
+	}
 	if c.prevTotal == 0 {
 		// The first reading has nothing to compare the CPU counters with,
 		// so it takes a short one of its own first.
@@ -158,6 +170,7 @@ func (c *Collector) Collect(now time.Time) Snapshot {
 	s.TempC = c.temperature()
 	s.Uptime = c.uptime()
 	s.Profile = c.profile()
+	s.CI = c.ci
 	return s
 }
 

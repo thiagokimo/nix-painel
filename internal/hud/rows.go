@@ -41,10 +41,10 @@ func Bar(f float64) string {
 }
 
 // Rows turn a reading into the HUD's rows, top to bottom: vitals, status, the
-// system, the last runs. Empty rows are left out.
+// system, the runners, the last runs. Empty rows are left out.
 func Rows(s Snapshot) [][]Chip {
 	var rows [][]Chip
-	for _, r := range [][]Chip{vitals(s), status(s), system(s), runs(s)} {
+	for _, r := range [][]Chip{vitals(s), status(s), system(s), ci(s), runs(s)} {
 		if len(r) > 0 {
 			rows = append(rows, r)
 		}
@@ -173,6 +173,61 @@ func system(s Snapshot) []Chip {
 			tone = Warn
 		}
 		out = append(out, Chip{Label: r.Name, Gauge: -1, Value: v, Tone: tone})
+	}
+	return out
+}
+
+// ci is a chip per repository with runners: idle, what's running and for how
+// long, how many runs wait, and how many runners are offline.
+func ci(s Snapshot) []Chip {
+	var out []Chip
+	for i, r := range s.CI {
+		c := Chip{Dot: true, Gauge: -1, Tone: OK}
+		v := repoName(r.Repo)
+		switch {
+		case r.Err:
+			v += " ?"
+			c.Tone = Dim
+		case r.Online == 0:
+			v += " offline"
+			c.Tone = Bad
+		case len(r.Running) > 0:
+			run := r.Running[0]
+			v += " ▶ " + run.Workflow
+			if run.Branch != "" {
+				v += "·" + run.Branch
+			}
+			v += " " + Age(s.Time, run.Started)
+			if n := len(r.Running) - 1; n > 0 {
+				v += fmt.Sprintf(" +%d", n)
+			}
+			c.Tone = Info
+		case r.Queued == 0:
+			v += " idle"
+		}
+		if !r.Err {
+			if r.Queued > 0 {
+				if len(r.Running) > 0 || r.Online == 0 {
+					v += " ·"
+				}
+				v += fmt.Sprintf(" %d queued", r.Queued)
+				// Waiting with nothing running: no runner is taking them.
+				if len(r.Running) == 0 && c.Tone != Bad {
+					c.Tone = Warn
+				}
+			}
+			if r.Online > 0 && r.Online < r.Runners {
+				v += fmt.Sprintf(" · %d/%d off", r.Runners-r.Online, r.Runners)
+				if c.Tone == OK || c.Tone == Info {
+					c.Tone = Warn
+				}
+			}
+		}
+		c.Value = v
+		if i == 0 {
+			c.Label = "ci"
+		}
+		out = append(out, c)
 	}
 	return out
 }
