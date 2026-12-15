@@ -73,7 +73,7 @@ out keeps its default; a list in the file replaces the default list. See
 | `terminal` | what the start page runs things in, with the command added after it; default `["xterm", "-e"]` |
 | `font`     | the start page's font; default the browser's monospace       |
 | `pager`    | shows a kept output, with the file as its last argument, such as `["less"]` or `["nvim", "-R"]`; default none: painel prints it to the terminal |
-| `hud`      | `hosts`: tailnet machines to show online or offline; `repo`: a git folder whose branch and state to show, such as the flake the system is built from. See [HUD](#hud) |
+| `hud`      | `hosts`: tailnet machines to show online or offline; `repo`: a git folder whose branch and state to show, such as the flake the system is built from; `runners`: GitHub repositories, as `owner/name`, whose self-hosted runners to show. See [HUD](#hud) |
 
 Aliases must be unique across everything.
 
@@ -103,6 +103,7 @@ instead.
 │ disk ▰▰▰▰▱▱▱▱ 46%   temp 57°C                                                │
 │ ● performance   ● wifi home   ● tailscale   ● t14s   ● pi   up 20m           │
 │ nixos 26.11   gen 38 · 8d   nixpkgs 23d   nix-config main ✱                  │
+│ ● ci nix-config idle   ● pixel-pong ▶ CI·main 3m · 1 queued                    │
 │ ran vwbackup ✗ 23 4h   sysup ✓ 2d                                            │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
@@ -113,10 +114,20 @@ power-saver, nixpkgs after two weeks (red after a month), the repo when it
 has changes or is behind. `⟳ reboot pending` shows when a switch changed the
 kernel or initrd since boot.
 
+The `ci` row has a chip per repository in `hud.runners`, as GitHub sees it:
+`idle` in green; aqua `▶ workflow·branch 3m` while a run is going (the
+longest running one, `+n` for the others); `n queued` for runs waiting, orange
+when nothing is running to take them; `k/n off` in orange when some runners
+are offline, and red `offline` when none is online, even if the service on
+the runner's machine is up but can't reach GitHub. `?` means GitHub couldn't
+be asked: offline, or `gh` isn't logged in. It's read every minute with `gh
+api`, three calls per repository, and listing a repository's runners needs
+admin access to it.
+
 It's read every 2 seconds, the slower things (commands, the disk, the
 system) every 30 and after anything painel runs. Everything comes from
 `/sys`, `/proc` and `/run`, or from `powerprofilesctl`, `nmcli`,
-`tailscale` and `git` when they're installed; whatever a machine doesn't have
+`tailscale`, `git` and `gh` when they're installed; whatever a machine doesn't have
 is left out. "ran" lists the kept outputs (see [Outputs](#outputs)), so it
 covers runs since login. On a screen too small to keep the panels usable,
 the one-line header shows instead.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -281,5 +282,96 @@ func TestWriteFile(t *testing.T) {
 	}
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
 		t.Errorf("hud.js mode %v, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestCI(t *testing.T) {
+	c := NewCollector(config.HUD{Runners: []string{"me/idle", "me/busy", "me/down", "me/gone"}})
+	empty := t.TempDir()
+	c.Sys, c.Proc, c.Run, c.Profiles, c.RunsDir = empty, empty, empty, empty, empty
+	cpuPrime = 0
+	calls := 0
+	api := map[string]string{
+		"repos/me/idle/actions/runners":                             `{"runners":[{"status":"online","busy":false}]}`,
+		"repos/me/idle/actions/runs?status=in_progress&per_page=20": `{"workflow_runs":[]}`,
+		"repos/me/idle/actions/runs?status=queued&per_page=20":      `{"workflow_runs":[]}`,
+		"repos/me/busy/actions/runners":                             `{"runners":[{"status":"online","busy":true},{"status":"online","busy":true},{"status":"offline","busy":false}]}`,
+		"repos/me/busy/actions/runs?status=in_progress&per_page=20": `{"workflow_runs":[
+			{"name":"Deploy","head_branch":"v1.2.0","run_started_at":"2026-12-14T12:58:00Z"},
+			{"name":"CI","head_branch":"main","run_started_at":"2026-12-14T12:55:00Z"}]}`,
+		"repos/me/busy/actions/runs?status=queued&per_page=20":      `{"workflow_runs":[{"name":"CI","head_branch":"x"}]}`,
+		"repos/me/down/actions/runners":                             `{"runners":[{"status":"offline","busy":false},{"status":"offline","busy":false}]}`,
+		"repos/me/down/actions/runs?status=in_progress&per_page=20": `{"workflow_runs":[]}`,
+		"repos/me/down/actions/runs?status=queued&per_page=20":      `{"workflow_runs":[{"name":"CI"},{"name":"CI"}]}`,
+	}
+	var mu sync.Mutex
+	c.Command = func(_ context.Context, name string, args ...string) ([]byte, error) {
+		if name != "gh" {
+			return nil, errors.New("no")
+		}
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		if len(args) != 2 || args[0] != "api" {
+			t.Errorf("gh %v", args)
+		}
+		if out, ok := api[args[1]]; ok {
+			return []byte(out), nil
+		}
+		return nil, errors.New("HTTP 404") // me/gone
+	}
+	now := time.Date(2026, 12, 14, 13, 0, 0, 0, time.UTC)
+	s := c.Collect(now)
+	if calls != 12 {
+		t.Errorf("%d calls, want 3 per repository", calls)
+	}
+	if b := s.CI[1]; b.Runners != 3 || b.Online != 2 || b.Busy != 2 || b.Queued != 1 || len(b.Running) != 2 || b.Running[0].Workflow != "CI" {
+		t.Errorf("busy: %+v", b)
+	}
+
+	rows := Rows(s)
+	var got []Chip
+	for _, r := range rows {
+		if len(r) > 0 && r[0].Label == "ci" {
+			got = r
+		}
+	}
+	want := []Chip{
+		{Label: "ci", Dot: true, Gauge: -1, Value: "idle idle", Tone: OK},
+		{Dot: true, Gauge: -1, Value: "busy ▶ CI·main 5m +1 · 1 queued · 1/3 off", Tone: Warn},
+		{Dot: true, Gauge: -1, Value: "down offline · 2 queued", Tone: Bad},
+		{Dot: true, Gauge: -1, Value: "gone ?", Tone: Dim},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("ci row %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("chip %d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	// GitHub is asked again only after CIEvery.
+	c.Collect(now.Add(30 * time.Second))
+	if calls != 12 {
+		t.Errorf("asked GitHub again after 30s")
+	}
+	c.Collect(now.Add(time.Minute))
+	if calls != 24 {
+		t.Errorf("%d calls, want another round after a minute", calls)
+	}
+}
+
+func TestNoRunnersNoGitHub(t *testing.T) {
+	c := fakeMachine(t)
+	inner := c.Command
+	c.Command = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name == "gh" {
+			t.Errorf("gh %v without hud.runners", args)
+		}
+		return inner(ctx, name, args...)
+	}
+	if s := c.Collect(time.Now()); len(s.CI) != 0 {
+		t.Errorf("ci %+v", s.CI)
 	}
 }
