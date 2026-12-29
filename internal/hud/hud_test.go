@@ -104,7 +104,7 @@ func fakeMachine(t *testing.T) *Collector {
 				"a":{"HostName":"t14s","DNSName":"t14s.tail.ts.net.","Online":true},
 				"b":{"HostName":"raspberrypi","DNSName":"pi.tail.ts.net.","Online":false}}}`), nil
 		case "git":
-			if strings.Join(args, " ") != "-C /src/nix-config status --porcelain=v2 --branch" {
+			if strings.Join(args, " ") != "--no-optional-locks -C /src/nix-config status --porcelain=v2 --branch" {
 				t.Errorf("git %v", args)
 			}
 			return []byte("# branch.oid abc\n# branch.head hud\n# branch.upstream origin/hud\n# branch.ab +2 -1\n1 .M N... 100644 100644 100644 a b flake.nix\n"), nil
