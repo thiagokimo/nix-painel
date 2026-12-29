@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -154,5 +155,49 @@ func TestRun(t *testing.T) {
 	}
 	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
 		t.Errorf("folder mode: %v %v", info.Mode(), err)
+	}
+}
+
+func TestWatchPrompts(t *testing.T) {
+	dir := t.TempDir()
+	st := Status{Name: "up", PID: os.Getpid(), Started: time.Now()}
+	write(t, dir, st, "==> nixos\r\n[sudo] password for thiago: ", 0)
+	r := NewReader(dir)
+	r.Quiet = 20 * time.Millisecond
+
+	got := make(chan string, 10)
+	var watching atomic.Bool
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		WatchPrompts(r, "up", 10*time.Millisecond, watching.Load, func(title, body string) { got <- title + "|" + body }, stop)
+		close(done)
+	}()
+
+	select {
+	case n := <-got:
+		if !strings.HasPrefix(n, "up is waiting for you|[sudo] password for thiago:") || !strings.Contains(n, "painel job attach up") {
+			t.Errorf("notification: %q", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no notification for a waiting job")
+	}
+	// Still waiting: no second one.
+	time.Sleep(100 * time.Millisecond)
+	if len(got) != 0 {
+		t.Errorf("notified again while still waiting: %q", <-got)
+	}
+	// Answered, then waiting again while someone watches: none.
+	watching.Store(true)
+	f, _ := os.OpenFile(LogPath(dir, "up"), os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("\r\nok\r\n")
+	time.Sleep(15 * time.Millisecond)
+	f.WriteString("Passphrase for key: ")
+	f.Close()
+	time.Sleep(150 * time.Millisecond)
+	close(stop)
+	<-done
+	if len(got) != 0 {
+		t.Errorf("notified while watched: %q", <-got)
 	}
 }
