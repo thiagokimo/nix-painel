@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/thiagokimo/nix-painel/internal/config"
 	"github.com/thiagokimo/nix-painel/internal/hud"
+	"github.com/thiagokimo/nix-painel/internal/jobs"
 	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
@@ -37,6 +38,9 @@ type Model struct {
 	cfg    config.Config
 	styles styles
 
+	// static are the items from the config and the project folders; items
+	// are those and then the jobs.
+	static []Item
 	items  []Item
 	panels []*panel // only the kinds that have items
 	focus  int
@@ -93,6 +97,12 @@ func New(cfg config.Config) Model {
 // load builds the items and panels again, keeping each panel's cursor where
 // it can. Projects are found afresh, so new folders and branches show up.
 func (m *Model) load() {
+	m.static = buildItems(m.cfg)
+	m.layout()
+}
+
+// layout builds the panels from the items and the last reading's jobs.
+func (m *Model) layout() {
 	cursors := map[Kind]int{}
 	for _, p := range m.panels {
 		cursors[p.kind] = p.cursor
@@ -102,9 +112,10 @@ func (m *Model) load() {
 		focused = m.panels[m.focus].kind
 	}
 
-	m.items = buildItems(m.cfg)
+	m.items = append(append([]Item{}, m.static...), jobItems(m.snap.Jobs)...)
 	m.panels = nil
-	for k := Tool; k <= Link; k++ {
+	// In the order they're drawn: the jobs, above the tools, come first.
+	for _, k := range []Kind{Job, Tool, Script, Project, Link} {
 		p := &panel{kind: k}
 		for i, it := range m.items {
 			if it.Kind == k {
@@ -123,7 +134,39 @@ func (m *Model) load() {
 	if m.focus >= len(m.panels) {
 		m.focus = 0
 	}
+	// Jobs that just showed up take the focus, unless the panels are being
+	// moved around already: esc then enter watches the first.
+	if _, had := cursors[Job]; !had && m.mode == modePrompt && len(m.panels) > 0 && m.panels[0].kind == Job {
+		m.focus = 0
+	}
 	m.refilter()
+}
+
+// syncJobs brings the job items up to the last reading: in place while the
+// same jobs are there, so the prompt's matches stay put, and with a new
+// layout when one comes or goes.
+func (m *Model) syncJobs() {
+	js := m.snap.Jobs
+	have := m.items[len(m.static):]
+	same := len(have) == len(js)
+	for i := 0; same && i < len(js); i++ {
+		same = have[i].Name == js[i].Name
+	}
+	if !same {
+		m.layout()
+		return
+	}
+	for i, j := range js {
+		have[i].Job = j
+	}
+}
+
+// focusedKind is the kind of item under the cursor in navigation, or -1.
+func (m Model) focusedKind() Kind {
+	if m.mode != modeNormal || m.focus >= len(m.panels) {
+		return -1
+	}
+	return m.panels[m.focus].kind
 }
 
 func (m *Model) refilter() {
@@ -165,6 +208,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case hudMsg:
 		m.snap = hud.Snapshot(msg)
 		m.now = m.snap.Time
+		m.syncJobs()
 		return m, m.readHUD(hudEvery)
 
 	case execDoneMsg:
@@ -317,8 +361,29 @@ func (m Model) normalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r":
 		m.load()
 		m.setStatus("projects reloaded", false)
+	case "x":
+		it := m.items[p.items[p.cursor]]
+		if it.Kind != Job {
+			return m, nil
+		}
+		if err := jobs.Remove(jobs.Dir(), it.Name); err != nil {
+			m.setStatus(err.Error(), true)
+			return m, nil
+		}
+		var left []jobs.Job
+		for _, j := range m.snap.Jobs {
+			if j.Name != it.Name {
+				left = append(left, j)
+			}
+		}
+		m.snap.Jobs = left
+		m.layout()
+		m.setStatus("dismissed "+it.Name, false)
 	case "o":
 		it := m.items[p.items[p.cursor]]
+		if it.Kind == Job {
+			return m.showOutput(output.Run{Name: it.Name, Path: it.Job.Log})
+		}
 		if !it.Pause {
 			m.setStatus(it.Name+" doesn't keep its output: only entries with pause do", true)
 			return m, nil
@@ -365,8 +430,16 @@ func (m Model) showOutput(run output.Run) (tea.Model, tea.Cmd) {
 }
 
 // activate runs an item. A project with more than one way to open it asks
-// which first.
+// which first. A job running in the background takes the terminal until
+// it's left with ctrl+b d; any other job shows its output.
 func (m Model) activate(it Item) (tea.Model, tea.Cmd) {
+	if it.Kind == Job {
+		if !jobs.Attachable(it.Name) {
+			return m.showOutput(output.Run{Name: it.Name, Path: it.Job.Log})
+		}
+		name := it.Name
+		return m, tea.ExecProcess(jobs.AttachCommand(name), func(err error) tea.Msg { return execDoneMsg{name: name, err: err, viewed: true} })
+	}
 	if it.Kind != Project {
 		return m, m.run(it, nil)
 	}

@@ -11,6 +11,9 @@ in one place. Type a name or alias and press enter. The command is `painel`.
 - **projects**: every folder in the roots, with its git branch. Enter asks
   how to open it (nvim or Claude Code, say), `y` opens yazi.
 - **links**: open in the browser.
+- **jobs**: long commands running in the background, such as a system update
+  on every machine at once: what step each is on, which one waits for a
+  password, how each ended. Enter watches one live. See [Jobs](#jobs).
 
 At the top, a HUD keeps an eye on the machine: battery, CPU, memory, disk,
 the power profile, the network and tailnet, the NixOS generation and how old
@@ -35,9 +38,10 @@ painel starts in the prompt.
 | navigation  |                            |
 | ----------- | -------------------------- |
 | h j k l     | move between and in panels |
-| enter       | run                        |
+| enter       | run; on a job, watch it    |
 | y           | open a project in yazi     |
-| o           | show a script's kept output |
+| o           | show a script's or job's kept output |
+| x           | dismiss a finished job     |
 | ctrl+o      | show the last kept output  |
 | r           | find projects again        |
 | / i :       | back to the prompt         |
@@ -95,6 +99,44 @@ for enter, so you scroll and select it with the terminal's own scrollback and
 mouse, as with any other output. Set `pager` to read it in `less` or `nvim`
 instead.
 
+## Jobs
+
+A job is a command painel follows while it runs, in a panel at the top of
+the first column and a row on the HUD:
+
+```
+● jobs sysup-t14 ✓ 2m   ● sysup-t14s ▶ home 6m   ● sysup-pi ⌨ password?   ● sysup-gaming-desktop ✗ nixos 1m
+```
+
+```
+painel job start <name> -- <command...>   run it in the background
+painel job run <name> -- <command...>     run it here, in this terminal
+painel job list                           every job and how it's going
+painel job attach <name>                  watch a background job
+painel job rm <name>                      forget a finished job
+```
+
+`start` runs the command in a tmux session of its own, on painel's own tmux
+server (`tmux -L painel`, without your tmux config), with the caller's
+environment: its PATH, its SSH agent. Enter on the job in painel, or `painel
+job attach`, hands the terminal to it: watch it, answer a prompt, then
+`ctrl+b d` to come back. If the job ends while you watch, it waits for enter
+before its session closes; once it's over, enter shows its output instead.
+`run` is the same in the terminal you're in, for a command that starts
+itself as a job: it sees `PAINEL_JOB` set to the job's name, and can check
+that so it doesn't start itself again.
+
+A line the command prints starting with `==> ` is its step, and shows next
+to it (`==> nixos` shows `▶ nixos`). A job that sits for two seconds on a
+line asking for a password, a passphrase or a yes or no shows `⌨` in orange:
+it waits for you. A finished job shows ✓, or ✗ with the step it failed at,
+until `x` dismisses it.
+
+Each job is recorded by `script`, like a kept output (see [Outputs](#outputs)),
+into `$XDG_RUNTIME_DIR/painel/jobs/<name>.log`, next to its status in
+`<name>.json`: private, in memory, gone at logout. `o` shows it as text. Jobs
+need `script` from util-linux, and `start` needs tmux.
+
 ## HUD
 
 ```
@@ -128,7 +170,7 @@ It's read every 2 seconds, the slower things (commands, the disk, the
 system) every 30 and after anything painel runs. Everything comes from
 `/sys`, `/proc` and `/run`, or from `powerprofilesctl`, `nmcli`,
 `tailscale`, `git` and `gh` when they're installed; whatever a machine doesn't have
-is left out. "ran" lists the kept outputs (see [Outputs](#outputs)), so it
+is left out. The jobs are read every time. "ran" lists the kept outputs (see [Outputs](#outputs)), so it
 covers runs since login. On a screen too small to keep the panels usable,
 the one-line header shows instead.
 

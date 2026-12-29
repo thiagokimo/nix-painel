@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/thiagokimo/nix-painel/internal/config"
 	"github.com/thiagokimo/nix-painel/internal/hud"
+	"github.com/thiagokimo/nix-painel/internal/jobs"
 	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
@@ -358,5 +359,58 @@ func TestOutputKeysShowTheKeptOutput(t *testing.T) {
 	text, err := os.ReadFile(strings.TrimSuffix(output.Path("sysup"), ".log") + ".txt")
 	if err != nil || string(text) != "done\n" {
 		t.Errorf("text copy: %q, %v", text, err)
+	}
+}
+
+func TestJobsPanel(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("PATH", t.TempDir()) // no tmux: nothing is attachable
+	dir := jobs.Dir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jobs.LogPath(dir, "sysup-pi"), []byte("==> nixos\r\nfailed\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sysup-pi.json"), []byte(`{"name":"sysup-pi","exit":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	m := New(testConfig(t))
+	snap := testSnap()
+	snap.Jobs = jobs.NewReader(dir).List(snap.Time)
+	next, _ := m.Update(hudMsg(snap))
+	next, _ = next.(Model).Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = next.(Model)
+	if m.panels[0].kind != Job {
+		t.Fatalf("jobs panel missing")
+	}
+	view := m.View()
+	for _, want := range []string{"jobs 1", "sysup-pi", "✗ exit 1 · nixos"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("view lacks %q:\n%s", want, view)
+		}
+	}
+
+	// The same jobs again keep the layout; enter on a finished one shows
+	// its output, x forgets it.
+	next, _ = m.Update(hudMsg(snap))
+	m = next.(Model)
+	m = press(m, "esc")
+	if m.panels[m.focus].kind != Job {
+		t.Fatal("jobs that show up should take the focus")
+	}
+	if !strings.Contains(m.footer(), "x dismiss") {
+		t.Errorf("footer: %q", m.footer())
+	}
+	if _, cmd := m.Update(key("enter")); cmd == nil {
+		t.Error("enter on a finished job should show its output")
+	}
+	m = press(m, "x")
+	if m.panels[0].kind == Job || !strings.Contains(m.status, "dismissed") {
+		t.Errorf("x: status %q", m.status)
+	}
+	if _, err := os.Stat(jobs.LogPath(dir, "sysup-pi")); !os.IsNotExist(err) {
+		t.Error("log left behind")
 	}
 }

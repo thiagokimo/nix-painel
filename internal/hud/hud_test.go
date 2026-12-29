@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/jobs"
 )
 
 func write(t *testing.T, path, data string) {
@@ -93,6 +94,7 @@ func fakeMachine(t *testing.T) *Collector {
 
 	c := NewCollector(config.HUD{Hosts: []string{"t14s", "pi", "gone"}, Repo: "/src/nix-config"})
 	c.Sys, c.Proc, c.Run, c.Profiles, c.Disk, c.RunsDir = sys, proc, run, profiles, root, runs
+	c.Jobs = jobs.NewReader(t.TempDir())
 	c.Command = func(_ context.Context, name string, args ...string) ([]byte, error) {
 		switch name {
 		case "nmcli":
@@ -187,6 +189,7 @@ func TestNothingThere(t *testing.T) {
 	c := NewCollector(config.HUD{Hosts: []string{"t14s"}, Repo: "/nowhere"})
 	empty := t.TempDir()
 	c.Sys, c.Proc, c.Run, c.Profiles, c.RunsDir = empty, empty, empty, empty, empty
+	c.Jobs = jobs.NewReader(empty)
 	c.Command = func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("no") }
 	s := c.Collect(time.Now())
 	if s.Battery != nil || s.TempC != 0 || s.NixOS != "" || s.Repo != nil || s.Tailscale != "" || len(s.Runs) != 0 {
@@ -251,6 +254,37 @@ func TestRows(t *testing.T) {
 	}
 }
 
+func TestJobRow(t *testing.T) {
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	one, zero := 1, 0
+	s := Snapshot{Time: now, Jobs: []jobs.Job{
+		{Status: jobs.Status{Name: "sysup-t14s", Started: now.Add(-3 * time.Minute)}, State: jobs.Running, Step: "home"},
+		{Status: jobs.Status{Name: "sysup-pi", Started: now.Add(-40 * time.Second)}, State: jobs.Waiting, Prompt: "[sudo] password for thiago:"},
+		{Status: jobs.Status{Name: "sysup-t14", Ended: now.Add(-2 * time.Hour), Exit: &zero}, State: jobs.Done, Step: "firmware"},
+		{Status: jobs.Status{Name: "sysup-gaming-desktop", Ended: now.Add(-time.Minute), Exit: &one}, State: jobs.Failed, Step: "nixos"},
+		{Status: jobs.Status{Name: "old"}, State: jobs.Stopped},
+	}}
+	want := []Chip{
+		{Label: "jobs", Dot: true, Gauge: -1, Value: "sysup-t14s ▶ home 3m", Tone: Info},
+		{Dot: true, Gauge: -1, Value: "sysup-pi ⌨ password?", Tone: Warn},
+		{Dot: true, Gauge: -1, Value: "sysup-t14 ✓ 2h", Tone: OK},
+		{Dot: true, Gauge: -1, Value: "sysup-gaming-desktop ✗ nixos 1m", Tone: Bad},
+		{Dot: true, Gauge: -1, Value: "old stopped", Tone: Bad},
+	}
+	rows := Rows(s)
+	if len(rows) != 2 { // the CPU chip, and the jobs
+		t.Fatalf("rows: %v", rows)
+	}
+	for i, w := range want {
+		if rows[1][i] != w {
+			t.Errorf("chip %d: %+v, want %+v", i, rows[1][i], w)
+		}
+	}
+	if Took(40*time.Second) != "40s" || Took(90*time.Minute) != "1h" {
+		t.Error("Took")
+	}
+}
+
 func TestBar(t *testing.T) {
 	for f, want := range map[float64]string{0: "▱▱▱▱▱▱▱▱", 0.5: "▰▰▰▰▱▱▱▱", 1: "▰▰▰▰▰▰▰▰", 1.7: "▰▰▰▰▰▰▰▰", -1: "▱▱▱▱▱▱▱▱"} {
 		if got := Bar(f); got != want {
@@ -289,6 +323,7 @@ func TestCI(t *testing.T) {
 	c := NewCollector(config.HUD{Runners: []string{"me/idle", "me/busy", "me/down", "me/gone"}})
 	empty := t.TempDir()
 	c.Sys, c.Proc, c.Run, c.Profiles, c.RunsDir = empty, empty, empty, empty, empty
+	c.Jobs = jobs.NewReader(empty)
 	cpuPrime = 0
 	calls := 0
 	api := map[string]string{

@@ -3,15 +3,18 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/hud"
+	"github.com/thiagokimo/nix-painel/internal/jobs"
 )
 
 type styles struct {
 	fg, bright, muted, accent, border, sel lipgloss.Style
-	kind                                   [4]lipgloss.Style
+	kind                                   [5]lipgloss.Style
 	group, errText, promptSign, toneOK     lipgloss.Style
 	selBg                                  lipgloss.Color
 }
@@ -25,7 +28,7 @@ func newStyles(t config.Theme) styles {
 		accent:     c(t.Accent),
 		border:     c(t.Border),
 		sel:        lipgloss.NewStyle().Background(lipgloss.Color(t.Selection)),
-		kind:       [4]lipgloss.Style{c(t.Green), c(t.Orange), c(t.Blue), c(t.Aqua)},
+		kind:       [5]lipgloss.Style{c(t.Green), c(t.Orange), c(t.Blue), c(t.Aqua), c(t.Yellow)},
 		group:      c(t.Yellow),
 		errText:    c(t.Red),
 		promptSign: c(t.Blue),
@@ -87,6 +90,8 @@ func (m Model) footer() string {
 		hint = s.accent.Render(m.status)
 	case m.mode == modePrompt:
 		hint = s.muted.Render("enter run · ↑↓ pick · tab complete · ctrl+o last output · esc navigate · ctrl+c quit")
+	case m.focusedKind() == Job:
+		hint = s.muted.Render("hjkl move · enter watch (ctrl+b d to leave) · o its output · x dismiss · / search · q quit")
 	default:
 		hint = s.muted.Render("hjkl move · enter run · o its output · y yazi here · / search · r reload · q quit")
 	}
@@ -116,11 +121,11 @@ func (m Model) body(h int) string {
 	var cols [][]*panel
 	switch {
 	case m.width >= 110:
-		cols = [][]*panel{pick(Tool, Script), pick(Project), pick(Link)}
+		cols = [][]*panel{pick(Job, Tool, Script), pick(Project), pick(Link)}
 	case m.width >= 70:
-		cols = [][]*panel{pick(Tool, Script), pick(Project, Link)}
+		cols = [][]*panel{pick(Job, Tool, Script), pick(Project, Link)}
 	default:
-		cols = [][]*panel{pick(Tool, Script, Project, Link)}
+		cols = [][]*panel{pick(Job, Tool, Script, Project, Link)}
 	}
 	var nonEmpty [][]*panel
 	for _, c := range cols {
@@ -249,7 +254,10 @@ func (m Model) row(it Item, selected bool, w int) string {
 	if it.Kind == Project && it.Branch != "" {
 		extra = " " + it.Branch
 	}
-	if extra != "" {
+	if it.Kind == Job {
+		tone, desc := jobDesc(it.Job, m.now)
+		text += s.bg(s.tone(tone), selected).Render("  " + desc)
+	} else if extra != "" {
 		text += s.bg(s.muted, selected).Render("  " + extra)
 	}
 	text = ansi.Truncate(text, w, "…")
@@ -298,4 +306,23 @@ func (m Model) box(p *panel, w, h int) string {
 	}
 	sb.WriteString("\n" + b.Render("╰"+strings.Repeat("─", max(inner, 0))+"╯"))
 	return sb.String()
+}
+
+// jobDesc is a job's state in a few words, in the tone the HUD gives it.
+func jobDesc(j jobs.Job, now time.Time) (hud.Tone, string) {
+	step := ""
+	if j.Step != "" {
+		step = " · " + j.Step
+	}
+	switch j.State {
+	case jobs.Running:
+		return hud.Info, "▶ " + hud.Took(now.Sub(j.Started)) + step
+	case jobs.Waiting:
+		return hud.Warn, "⌨ " + j.Prompt
+	case jobs.Done:
+		return hud.OK, "✓ took " + hud.Took(j.Ended.Sub(j.Started)) + " · " + hud.Ago(now, j.Ended)
+	case jobs.Failed:
+		return hud.Bad, fmt.Sprintf("✗ exit %d%s · %s", *j.Exit, step, hud.Ago(now, j.Ended))
+	}
+	return hud.Bad, "stopped" + step
 }
