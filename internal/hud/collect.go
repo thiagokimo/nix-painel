@@ -1,6 +1,7 @@
 // Package hud gathers what the gauge panel at the top of painel shows: the
 // machine's vitals, its network and tailnet, the NixOS system it runs, the
-// GitHub runners it watches, and the last scripts painel ran. Rows turns that into chips, which the terminal and
+// GitHub runners it watches, the jobs it follows, and the last scripts painel
+// ran. Rows turns that into chips, which the terminal and
 // the start page draw the same way.
 //
 // Everything is read from /sys, /proc and /run, or from a quick command
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/jobs"
 	"github.com/thiagokimo/nix-painel/internal/output"
 )
 
@@ -92,6 +94,8 @@ type Snapshot struct {
 
 	Runs []Run `json:"runs"`
 
+	Jobs []jobs.Job `json:"jobs"`
+
 	CI []CI `json:"ci"`
 }
 
@@ -104,6 +108,8 @@ type Collector struct {
 	// Roots of the filesystems read, so tests can fake them.
 	Sys, Proc, Run, Profiles, Disk string
 	RunsDir                        string
+	// Jobs reads the jobs, every reading: following them is the point.
+	Jobs *jobs.Reader
 	// Command runs a program and returns its output.
 	Command   func(ctx context.Context, name string, args ...string) ([]byte, error)
 	SlowEvery time.Duration
@@ -127,6 +133,7 @@ func NewCollector(cfg config.HUD) *Collector {
 		cfg: cfg,
 		Sys: "/sys", Proc: "/proc", Run: "/run", Profiles: "/nix/var/nix/profiles", Disk: "/",
 		RunsDir:   output.Dir(),
+		Jobs:      jobs.NewReader(jobs.Dir()),
 		Command:   runCommand,
 		SlowEvery: 30 * time.Second,
 		CIEvery:   time.Minute,
@@ -171,6 +178,9 @@ func (c *Collector) Collect(now time.Time) Snapshot {
 	s.Uptime = c.uptime()
 	s.Profile = c.profile()
 	s.CI = c.ci
+	if c.Jobs != nil {
+		s.Jobs = c.Jobs.List(now)
+	}
 	return s
 }
 

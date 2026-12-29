@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/thiagokimo/nix-painel/internal/jobs"
 )
 
 // Tone is how a chip is colored: the terminal and the page map each to a
@@ -41,10 +43,10 @@ func Bar(f float64) string {
 }
 
 // Rows turn a reading into the HUD's rows, top to bottom: vitals, status, the
-// system, the runners, the last runs. Empty rows are left out.
+// system, the jobs, the runners, the last runs. Empty rows are left out.
 func Rows(s Snapshot) [][]Chip {
 	var rows [][]Chip
-	for _, r := range [][]Chip{vitals(s), status(s), system(s), ci(s), runs(s)} {
+	for _, r := range [][]Chip{vitals(s), status(s), system(s), jobRow(s), ci(s), runs(s)} {
 		if len(r) > 0 {
 			rows = append(rows, r)
 		}
@@ -230,6 +232,66 @@ func ci(s Snapshot) []Chip {
 		out = append(out, c)
 	}
 	return out
+}
+
+// jobRow is a chip per job: its step and for how long while it runs, a
+// prompt waiting for an answer, or how it ended.
+func jobRow(s Snapshot) []Chip {
+	var out []Chip
+	for i, j := range s.Jobs {
+		c := Chip{Dot: true, Gauge: -1}
+		v := j.Name
+		switch j.State {
+		case jobs.Running:
+			c.Tone = Info
+			if j.Step != "" {
+				v += " ▶ " + j.Step
+			}
+			v += " " + Took(s.Time.Sub(j.Started))
+		case jobs.Waiting:
+			c.Tone = Warn
+			what := "input"
+			if strings.Contains(strings.ToLower(j.Prompt), "pass") {
+				what = "password"
+			}
+			v += " ⌨ " + what + "?"
+		case jobs.Done:
+			c.Tone = OK
+			v += " ✓ " + Age(s.Time, j.Ended)
+		case jobs.Failed:
+			c.Tone = Bad
+			v += " ✗"
+			if j.Step != "" {
+				v += " " + j.Step
+			}
+			v += " " + Age(s.Time, j.Ended)
+		case jobs.Stopped:
+			c.Tone = Bad
+			v += " stopped"
+		}
+		c.Value = v
+		if i == 0 {
+			c.Label = "jobs"
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// Ago is Age as words: "just now", "5m ago".
+func Ago(now, then time.Time) string {
+	if a := Age(now, then); a != "now" {
+		return a + " ago"
+	}
+	return "just now"
+}
+
+// Took is how long something ran, shortly: 40s, 5m, 3h.
+func Took(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(max(d, 0).Seconds()))
+	}
+	return span(d)
 }
 
 // runs shows the last few, newest first.

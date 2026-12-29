@@ -6,6 +6,7 @@ import (
 
 	"github.com/sahilm/fuzzy"
 	"github.com/thiagokimo/nix-painel/internal/config"
+	"github.com/thiagokimo/nix-painel/internal/jobs"
 	"github.com/thiagokimo/nix-painel/internal/projects"
 )
 
@@ -16,9 +17,10 @@ const (
 	Script
 	Project
 	Link
+	Job
 )
 
-var kindTitles = [...]string{"tools", "scripts", "projects", "links"}
+var kindTitles = [...]string{"tools", "scripts", "projects", "links", "jobs"}
 
 // Item is one entry on screen, of any kind.
 type Item struct {
@@ -35,6 +37,17 @@ type Item struct {
 
 	URL   string // links
 	Group string
+
+	Job jobs.Job // jobs
+}
+
+// jobItems are the jobs painel follows, as items.
+func jobItems(js []jobs.Job) []Item {
+	items := make([]Item, len(js))
+	for i, j := range js {
+		items[i] = Item{Kind: Job, Name: j.Name, Job: j}
+	}
+	return items
 }
 
 func buildItems(cfg config.Config) []Item {

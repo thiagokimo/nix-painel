@@ -142,7 +142,10 @@ func Text(name string, raw []byte) (title, text string) {
 	return title, strings.Join(out, "\n") + "\n"
 }
 
-// clean turns one recorded line into what it showed last.
+// Clean turns one recorded line into what it showed last: no colors or
+// other terminal codes, only the last state of a line redrawn in place.
+func Clean(l string) string { return clean(l) }
+
 func clean(l string) string {
 	l = escapes.ReplaceAllString(l, "")
 	if i := strings.LastIndexByte(strings.TrimRight(l, "\r"), '\r'); i >= 0 {

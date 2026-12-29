@@ -5,6 +5,7 @@
 //	painel page <dir>   write the start page, painel as a web page, into dir
 //	painel launch <url> run a start page launch: link in the terminal
 //	painel hud          keep the start page's HUD fresh, until stopped
+//	painel job ...      run and follow long commands (painel job -h)
 package main
 
 import (
@@ -30,7 +31,7 @@ func main() {
 	path := flag.String("config", config.DefaultPath(), "config file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: painel [-config file] [page <dir> | launch <url> | hud]\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: painel [-config file] [page <dir> | launch <url> | hud | job ...]\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -38,6 +39,12 @@ func main() {
 	if *showVersion {
 		fmt.Println("painel", version)
 		return
+	}
+
+	// Jobs don't need the config: they run from scripts, on machines
+	// that may not have one.
+	if args := flag.Args(); len(args) > 0 && args[0] == "job" {
+		os.Exit(job(args[1:]))
 	}
 
 	cfg, err := config.Load(*path)
