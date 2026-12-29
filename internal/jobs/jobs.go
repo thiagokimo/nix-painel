@@ -184,6 +184,14 @@ func Run(dir, name string, cmd []string, session string) (int, error) {
 	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 	c.Env = append(os.Environ(), EnvName+"="+name)
 	code := 0
+	// A background job no one is watching says so on the desktop when it
+	// stops at a prompt: sudo gives up after a few minutes. Not when it was
+	// started over SSH, where the desktop isn't the caller's.
+	if session != "" && os.Getenv("SSH_CONNECTION") == "" {
+		stop := make(chan struct{})
+		defer close(stop)
+		go WatchPrompts(NewReader(dir), name, time.Second, watched, Notify, stop)
+	}
 	if err := c.Run(); err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
@@ -209,6 +217,51 @@ func Run(dir, name string, cmd []string, session string) (int, error) {
 		fmt.Scanln() //nolint:errcheck // any line, or none, will do
 	}
 	return code, nil
+}
+
+// WatchPrompts checks the named job every so often until stop closes, and
+// calls notify once each time it starts waiting at a prompt, unless someone
+// watches it already.
+func WatchPrompts(r *Reader, name string, every time.Duration, watched func() bool, notify func(title, body string), stop <-chan struct{}) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	waiting := false
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		j, ok := r.Get(name, time.Now())
+		switch {
+		case !ok || j.State != Waiting:
+			waiting = false
+		case !waiting:
+			waiting = true
+			if !watched() {
+				notify(name+" is waiting for you", j.Prompt+"\nEnter on it in painel, or: painel job attach "+name)
+			}
+		}
+	}
+}
+
+// Notify shows a desktop notification, with notify-send when it's
+// installed and otherwise straight over D-Bus with busctl, from systemd.
+// Without either, or without a notification service, nothing shows.
+func Notify(title, body string) {
+	const icon = "dialog-password"
+	var c *exec.Cmd
+	if _, err := exec.LookPath("notify-send"); err == nil {
+		c = exec.Command("notify-send", "--app-name=painel", "--icon="+icon, title, body)
+	} else if _, err := exec.LookPath("busctl"); err == nil {
+		// -- so the -1 (expire as the server likes) isn't read as an option.
+		c = exec.Command("busctl", "--user", "call", "--", "org.freedesktop.Notifications",
+			"/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+			"susssasa{sv}i", "painel", "0", icon, title, body, "0", "0", "-1")
+	} else {
+		return
+	}
+	c.Run() //nolint:errcheck // a missing notification is no reason to stop the job
 }
 
 // watched is whether a terminal shows this job's tmux session right now.
@@ -353,6 +406,15 @@ func NewReader(dir string) *Reader {
 
 // A line that asks for an answer: a password or passphrase, yes or no.
 var prompt = regexp.MustCompile(`(?i)((password|passphrase|pin)[^:]*:|\[y/n\]|\(y/n\)|\(yes/no[^)]*\)\??)\s*$`)
+
+// Get reads the named job.
+func (r *Reader) Get(name string, now time.Time) (Job, bool) {
+	st, err := readStatus(statusPath(r.Dir, name))
+	if err != nil || st.Name != name {
+		return Job{}, false
+	}
+	return r.job(st, now), true
+}
 
 // List reads every job, oldest first.
 func (r *Reader) List(now time.Time) []Job {

@@ -129,7 +129,12 @@ that so it doesn't start itself again.
 A line the command prints starting with `==> ` is its step, and shows next
 to it (`==> nixos` shows `▶ nixos`). A job that sits for two seconds on a
 line asking for a password, a passphrase or a yes or no shows `⌨` in orange:
-it waits for you. A finished job shows ✓, or ✗ with the step it failed at,
+it waits for you. A background job also says so with a desktop notification,
+once each time it starts waiting, unless you're watching it already, since a
+prompt like sudo's gives up after a few minutes. It goes through
+`notify-send` when it's installed, or straight over D-Bus with `busctl`
+otherwise; nothing shows without a notification service. A job started from
+an SSH session doesn't notify, as that desktop isn't yours. A finished job shows ✓, or ✗ with the step it failed at,
 until `x` dismisses it.
 
 Each job is recorded by `script`, like a kept output (see [Outputs](#outputs)),
