@@ -450,7 +450,11 @@ func (c *Collector) repo() *Repo {
 		home, _ := os.UserHomeDir()
 		dir = filepath.Join(home, rest)
 	}
-	out, err := c.cmd("git", "-C", dir, "status", "--porcelain=v2", "--branch")
+	// --no-optional-locks: status would otherwise refresh the index under
+	// .git/index.lock, and a status that runs past the timeout is killed
+	// before it can remove the lock, leaving it behind for the next git
+	// pull to trip over.
+	out, err := c.cmd("git", "--no-optional-locks", "-C", dir, "status", "--porcelain=v2", "--branch")
 	if err != nil {
 		return nil
 	}
